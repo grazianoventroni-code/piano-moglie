@@ -797,7 +797,6 @@ function renderRiepilogo(d) {
 
 // ---- Scheda Famiglia: totali mensili di entrambi, aggiornati ad ogni inserimento ----
 var FAM_KEY = 'piano_famiglia';
-var NOME_IO = 'Anna', NOME_ALTRA = 'Graziano';
 var INSERIMENTI_ = ['aggiungiSpesa', 'aggiungiEntrata', 'aggiungiGiroconto', 'annullaUltimo'];
 function leggiFam() {
   try { var c = JSON.parse(localStorage.getItem(FAM_KEY) || 'null'); if (c && c.url && c.key) return c; } catch (e) {}
@@ -819,8 +818,8 @@ function bloccoFam(titolo, d) {
 function renderFam(io, lei, errore) {
   var box = $('f-body'); box.textContent = '';
   box.appendChild(el('div', 'Mese: ' + nomeMese(io.mese), 'cap'));
-  box.appendChild(bloccoFam(NOME_IO, io));
-  if (lei) box.appendChild(bloccoFam(NOME_ALTRA, lei));
+  box.appendChild(bloccoFam('Io', io));
+  if (lei) box.appendChild(bloccoFam('Altra persona', lei));
   else box.appendChild(el('div', errore || 'Altra persona: collegamento non impostato. Tocca Collegamento famiglia.', 'msg'));
   if (io.storico && io.storico.length) {
     var st = el('div', undefined, 'card');
