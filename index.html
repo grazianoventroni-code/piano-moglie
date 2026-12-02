@@ -93,6 +93,7 @@
   <button id="t-rate"><span class="ico" data-ic="calendar"></span>Rate</button>
   <button id="t-riep"><span class="ico" data-ic="chart-line"></span>Riepilogo</button>
   <button id="t-saldi"><span class="ico" data-ic="coins"></span>Saldi</button>
+  <button id="t-famiglia"><span class="ico" data-ic="banknote"></span>Famiglia</button>
 </div>
 
 <div id="v-spesa" class="card">
@@ -151,6 +152,20 @@
 
 </div>
 
+<div id="v-famiglia" class="hide">
+  <button class="go" id="f-go" style="margin:0 0 12px"><span class="ico" data-ic="refresh"></span>Aggiorna</button>
+  <div id="f-body">Caricamento...</div>
+  <button class="undo" id="f-cfg" style="color:var(--dim);border-color:var(--line);text-shadow:none">Collegamento famiglia...</button>
+  <div id="f-setup" class="card hide" style="margin-top:12px">
+    <label>URL dell'app dell'altra persona (finisce con /exec)</label>
+    <input id="f-url" type="url" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <label>Chiave famiglia dell'altra persona</label>
+    <input id="f-key" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <button class="go" id="f-save"><span class="ico" data-ic="save"></span>Salva</button>
+    <div class="msg" id="f-msg"></div>
+  </div>
+</div>
+
 <div id="setup" class="hide">
   <div class="card" style="max-width:420px;margin:0 auto">
     <div class="titlebar"><span>COLLEGAMENTO.SYS</span><i></i><i></i><i></i></div>
@@ -205,7 +220,10 @@ function chiamaCon(cfg, fn, args) {
 function chiama(fn, args) {
   var cfg = leggiCfg();
   if (!cfg) { mostraSetup(); return Promise.reject(new Error('Collegamento non configurato')); }
-  return chiamaCon(cfg, fn, args).catch(function (e) { if (e.auth) mostraSetup('Chiave non valida: reinseriscila'); throw e; });
+  return chiamaCon(cfg, fn, args).then(function (r) {
+    if (INSERIMENTI_.indexOf(fn) >= 0 && famVisibile()) setTimeout(function () { caricaFamiglia(true); }, 300);
+    return r;
+  }).catch(function (e) { if (e.auth) mostraSetup('Chiave non valida: reinseriscila'); throw e; });
 }
 var FUNZIONI_API = ['getConfig', 'aggiungiSpesa', 'aggiungiEntrata', 'aggiungiGiroconto', 'getGiroconti', 'getSaldi', 'getRiepilogo', 'getRate', 'getUltimo', 'annullaUltimo', 'getSpeseMese'];
 window.google = { script: { get run() {
@@ -287,7 +305,8 @@ function creaChips(contId, selId, lista) {
 }
 riempiIcone();
 function show(which) {
-  ['spesa', 'entrata', 'giro', 'rate', 'riep', 'saldi'].forEach(function (k) {
+  if (which === 'famiglia') caricaFamiglia();
+  ['spesa', 'entrata', 'giro', 'rate', 'riep', 'saldi', 'famiglia'].forEach(function (k) {
     $('v-' + k).classList.toggle('hide', k !== which);
     $('t-' + k).classList.toggle('on', k === which);
   });
@@ -296,7 +315,7 @@ function show(which) {
   if (which === 'giro') caricaGiro();
   if (which === 'saldi') caricaSaldi();
 }
-['spesa', 'entrata', 'giro', 'rate', 'riep', 'saldi'].forEach(function (k) { $('t-' + k).onclick = function () { show(k); }; });
+['spesa', 'entrata', 'giro', 'rate', 'riep', 'saldi', 'famiglia'].forEach(function (k) { $('t-' + k).onclick = function () { show(k); }; });
 
 function setMsg(id, text, ok) {
   var m = $(id); m.textContent = text; m.className = 'msg ' + (ok ? 'ok' : 'err');
@@ -493,7 +512,7 @@ $('g-go2').onclick = function () { inviaGiro('Deposito \u2192 Corrente', 'g-go2'
 $('g-go3').onclick = function () { inviaGiro('Corrente \u2192 Contanti', 'g-go3'); };
 
 // Swipe sinistra/destra per cambiare scheda: Spesa <-> Entrata <-> Rate <-> Riepilogo
-var ORDINE = ['spesa', 'entrata', 'giro', 'rate', 'riep', 'saldi'];
+var ORDINE = ['spesa', 'entrata', 'giro', 'rate', 'riep', 'saldi', 'famiglia'];
 function schedaCorrente() {
   for (var i = 0; i < ORDINE.length; i++) if ($('t-' + ORDINE[i]).classList.contains('on')) return i;
   return 0;
@@ -775,6 +794,75 @@ function renderRiepilogo(d) {
   cm.appendChild(tm);
   body.appendChild(cm);
 }
+
+// ---- Scheda Famiglia: totali mensili di entrambi, aggiornati ad ogni inserimento ----
+var FAM_KEY = 'piano_famiglia';
+var INSERIMENTI_ = ['aggiungiSpesa', 'aggiungiEntrata', 'aggiungiGiroconto', 'annullaUltimo'];
+function leggiFam() {
+  try { var c = JSON.parse(localStorage.getItem(FAM_KEY) || 'null'); if (c && c.url && c.key) return c; } catch (e) {}
+  return null;
+}
+function nomeMese(k) {
+  var m = /^(\d{4})-(\d{2})$/.exec(k || '');
+  if (!m) return k || '';
+  var nomi = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
+  return nomi[Number(m[2]) - 1] + ' ' + m[1];
+}
+function bloccoFam(titolo, d) {
+  var c = el('div', undefined, 'card');
+  c.appendChild(el('div', titolo, 'msg'));
+  c.appendChild(el('div', 'Entrate del mese: ' + eur2(d.entrateMese)));
+  c.appendChild(el('div', 'Uscite del mese: ' + eur2(d.usciteMese)));
+  return c;
+}
+function renderFam(io, lei, errore) {
+  var box = $('f-body'); box.textContent = '';
+  box.appendChild(el('div', 'Mese: ' + nomeMese(io.mese), 'cap'));
+  box.appendChild(bloccoFam('Io', io));
+  if (lei) box.appendChild(bloccoFam('Altra persona', lei));
+  else box.appendChild(el('div', errore || 'Altra persona: collegamento non impostato. Tocca Collegamento famiglia.', 'msg'));
+  if (io.storico && io.storico.length) {
+    var st = el('div', undefined, 'card');
+    st.appendChild(el('div', 'Storico (entrate / uscite)', 'msg'));
+    io.storico.forEach(function (r) {
+      st.appendChild(el('div', nomeMese(r.mese) + ': ' + eur2(r.entrate) + ' / ' + eur2(r.uscite)));
+    });
+    box.appendChild(st);
+  }
+}
+function caricaFamiglia(silent) {
+  var box = $('f-body'); if (silent !== true) box.textContent = 'Caricamento...';
+  chiama('getFamiglia', []).then(function (io) {
+    var fam = leggiFam();
+    if (!fam) { renderFam(io, null); return; }
+    fetch(fam.url + '?action=famiglia&key=' + encodeURIComponent(fam.key), { redirect: 'follow' })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (!j.ok) throw new Error(j.error || 'Errore');
+        renderFam(io, j.result, null);
+      })
+      .catch(function (e) { renderFam(io, null, 'Altra persona: ' + e.message); });
+  }).catch(function (e) { if (silent !== true) box.textContent = 'Errore: ' + e.message; });
+}
+function famVisibile() { return !document.hidden && !$('v-famiglia').classList.contains('hide') && $('setup').classList.contains('hide'); }
+setInterval(function () { if (famVisibile()) caricaFamiglia(true); }, 60000);
+document.addEventListener('visibilitychange', function () { if (famVisibile()) caricaFamiglia(true); });
+$('f-go').onclick = function () { caricaFamiglia(); };
+$('f-cfg').onclick = function () {
+  var c = leggiFam();
+  $('f-url').value = c ? c.url : '';
+  $('f-key').value = '';
+  setMsg('f-msg', '', false);
+  $('f-setup').classList.toggle('hide');
+};
+$('f-save').onclick = function () {
+  var u = $('f-url').value.trim(), k = $('f-key').value.trim();
+  if (!urlValido(u)) { setMsg('f-msg', 'URL non valido: deve iniziare con https://script.google.com/macros/s/ e finire con /exec', false); return; }
+  if (k.length < 16) { setMsg('f-msg', 'Chiave troppo corta (minimo 16 caratteri)', false); return; }
+  try { localStorage.setItem(FAM_KEY, JSON.stringify({ url: u, key: k })); } catch (e) {}
+  $('f-setup').classList.add('hide');
+  caricaFamiglia();
+};
 
 $('cfg-no').onclick = function () { $('setup').classList.add('hide'); };
 $('cfg-go').onclick = function () {
